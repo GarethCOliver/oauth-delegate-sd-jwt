@@ -312,24 +312,26 @@ When a Delegate Holder receives a delegated credential, it validates the chain u
 
 # Delegation Models {#delegation-models}
 
-This section is non-normative. This specification defines the dSD-JWT and dSD-JWT+KB data formats and their verification rules, and does not normatively define how delegation is performed. Specific wire protocols, transports, and interaction patterns for creating and transferring delegated credentials are left to companion or protocol-specific specifications.
+This specification defines the dSD-JWT and dSD-JWT+KB data formats, their verification rules, and the requirements a delegation process MUST satisfy in (#delegation-requirements). It does not normatively define a specific wire protocol, transport, or architecture for performing delegation; protocol-specific delegation bindings are left to companion or transport specifications. Subsections (#delegation-through-presentation), (#delegation-through-issuance), and (#delegation-models-comparison) are non-normative.
 
-In multi-hop delegation chains, a Delegate Holder acts in the delegator role when delegating further to a subsequent Delegate Holder; the models and expectations below apply equally to each hop.
+In multi-hop delegation chains, a Delegate Holder acts in the delegator role when delegating further to a subsequent Delegate Holder; the requirements and models below apply equally to each hop.
 
-## General Expectations of a Delegation Process {#delegation-expectations}
+## Requirements for a Delegation Process {#delegation-requirements}
 
-Regardless of the protocol or architecture chosen, a delegation exchange typically establishes or conveys the inputs needed to produce and validate a dSD-JWT or dSD-JWT+KB in accordance with (#formats) and (#verification):
+Regardless of the protocol or architecture used to perform delegation, a Holder (or delegating Delegate Holder) creating a dSD-JWT or dSD-JWT+KB MUST be able to determine or obtain the following inputs and satisfy the corresponding requirements from (#formats) and (#verification):
 
-* **Format and key binding:** Agreement on whether the delegated credential is a dSD-JWT (`kb+sd-jwt`) or a dSD-JWT+KB (`kb-sd-jwt+kb`), and, when key binding is used, the Delegate Holder's public key for the `cnf` claim (along with any proof of possession required by the protocol).
-* **Delegated claims and disclosures:** The contents of `delegate_payload` and any associated disclosures, including whether multiple `delegate_payload` elements are delegated under a single signature.
-* **Preceding disclosures:** Which disclosures from the preceding SD-JWT or KB-SD-JWT are provided to the Delegate Holder and whether the Delegate Holder is permitted to omit them (`issuer_jwt_hash` versus `sd_hash`; see (#selective-disclosure)).
-* **Security and validity claims:** Inputs for the outer KB-SD-JWT security claims (`iat`, `exp`, optional `nbf`, `aud`, and `nonce`) as described in (#claim-semantics).
-* **Chain verification:** Delivery of the resulting dSD-JWT or dSD-JWT+KB so the Delegate Holder can validate it before use as described in (#verification-by-a-delegate-holder).
-* **Revocation metadata (optional):** When live revocation checks are used, any status reference claim embedded in the KB-SD-JWT together with an entity capable of hosting and distributing status information to Verifiers (see (#delegate-sd-jwt-revocation)).
+* **Format and key binding:** The Holder MUST determine whether to produce a dSD-JWT (`kb+sd-jwt`) or a dSD-JWT+KB (`kb-sd-jwt+kb`). When producing a dSD-JWT+KB, the Holder MUST obtain the Delegate Holder's public key to include in the `cnf` claim; the delegation protocol SHOULD ensure that the Delegate Holder demonstrates proof of possession of the corresponding private key (or provide equivalent assurance of key ownership).
+* **Delegated claims and disclosures:** The Holder MUST determine the `delegate_payload` element(s) to include and which claims within them are selectively disclosable (producing the corresponding disclosures as specified in (#delegate-payload-disclosure)), including whether multiple `delegate_payload` elements are delegated under a single signature.
+* **Preceding disclosures and hash binding:** The Holder MUST determine which disclosures from the preceding SD-JWT or KB-SD-JWT to provide to the Delegate Holder and MUST bind the KB-SD-JWT using either `sd_hash` (preventing the Delegate Holder from omitting those disclosures) or `issuer_jwt_hash` (allowing the Delegate Holder to omit them), as specified in (#selective-disclosure) and (#kb-sd-jwt).
+* **Security and validity claims:** The Holder MUST populate the outer KB-SD-JWT security claims in accordance with (#claim-semantics), including `iat`, `exp` (and optional `nbf`) subject to monotonic validity narrowing, as well as `aud` identifying the receiving Delegate Holder and `nonce` for the delegation exchange.
+* **Delivery for verification:** The Holder MUST provide the resulting dSD-JWT or dSD-JWT+KB and all selected disclosures to the Delegate Holder so that the Delegate Holder can verify the chain as specified in (#verification-by-a-delegate-holder).
+* **Revocation metadata (if supported):** If live revocation is used for the delegation, the Holder MUST include the applicable status reference claim in the KB-SD-JWT and rely on an entity capable of hosting and distributing status information to Verifiers (see (#delegate-sd-jwt-revocation)).
 
 ## Delegation through Presentation {#delegation-through-presentation}
 
-Delegation through presentation is a one-shot delegation modeled on a credential presentation flow (for example, extending a presentation protocol such as OpenID4VP [@OIDF.OID4VP], where the Delegate Holder requests a credential and supplies delegation context and key material).
+This subsection is non-normative.
+
+Delegation through presentation is a one-shot delegation modeled on a credential presentation flow — for example, extending OpenID4VP [@OIDF.OID4VP] by using `transaction_data` in the presentation request to carry delegation parameters alongside the Delegate Holder's key material.
 
 ~~~ ascii-art
 +------------------+   One-shot delegation   +------------------+
@@ -349,13 +351,15 @@ This model is most suitable when the Holder can manually manage the delegation a
 
 The main trade-offs of delegation through presentation are:
 
-* **No refresh or updates:** Because there is no ongoing channel, the Holder cannot refresh the credential or update constraints after delegation. The delegation is limited to the lifespan (`exp`) and terms of the original delegation; extending or modifying it requires initiating a new delegation flow.
+* **No refresh or updates:** Because there is no ongoing channel, the Holder cannot refresh the credential or update constraints after delegation. The delegation is limited both to the lifespan (`exp`) of the original delegation and to the expiration (`exp`) of the original credential itself (since a delegated credential cannot remain valid past the underlying SD-JWT and cannot be refreshed if the original credential is reissued). Extending or modifying the delegation requires initiating a new delegation flow.
 * **No built-in usage visibility:** The flow does not provide a return channel for the Delegate Holder to report presentation or transaction history back to the Holder.
 * **Revocation requires hosted infrastructure:** Delegation through presentation can still support revocation (for example, via a revocation or status list referenced in the KB-SD-JWT), but doing so requires some entity to host and distribute the revocation list to Verifiers, similar to the infrastructure needed in the delegation-through-issuance model. Without such an entity, deployments typically rely on short `exp` lifetimes, narrow constraints, or manual management at the Delegate Holder.
 
 An example use case for delegation through presentation is delegating a credential to an agent that the Holder can also directly control and manage, such as a user-operated or user-managed AI agent performing a bounded task.
 
 ## Delegation through Issuance {#delegation-through-issuance}
+
+This subsection is non-normative.
 
 Delegation through issuance uses an issuance-style architecture (for example, building on or inspired by credential issuance protocols such as OpenID4VCI [@OIDF.OID4VCI]) in which a long-lived, bi-directional channel is established between the Holder and the Delegate Holder.
 
@@ -391,19 +395,24 @@ This long-lived relationship supports capabilities that one-shot delegation does
 * **Transaction history:** The Delegate Holder can report presentation or transaction history back to the Holder for oversight and auditing.
 * **Revocation and lifecycle management:** The architecture supports communicating revocations or updates and naturally pairs with server-hosted status or revocation lists checked by Verifiers.
 
-Because Holder wallets typically reside on end-user devices that are not continuously online or directly reachable as servers, delegation through issuance generally requires a delegation server (or wallet backend) to facilitate the long-lived connection and host status information. This introduces additional infrastructure and operational complexity compared to delegation through presentation.
+Because Holder wallets typically reside on end-user devices that are not continuously online or directly reachable as servers, delegation through issuance generally requires a delegation server to facilitate the long-lived connection and host status information. The delegation server role can be played by the wallet provider, the credential Issuer, or a trusted third party.
+
+Introducing a delegation server brings additional operational complexity and privacy implications: an intermediary relaying delegated credentials, updates, or transaction history can observe sensitive claims and usage patterns across the Holder's delegations. Preserving privacy therefore requires protections such as end-to-end encryption between the Holder and the Delegate Holder so that the delegation server cannot inspect relayed payloads.
 
 An example use case for delegation through issuance is delegating an ongoing capability to a long-running or autonomous agent that needs periodic credential refresh, usage reporting back to the Holder, and managed revocation.
 
 ## Comparison of Delegation Models {#delegation-models-comparison}
 
+This subsection is non-normative.
+
 | Dimension | Delegation through Presentation | Delegation through Issuance |
 | :--- | :--- | :--- |
-| Interaction pattern | One-shot presentation-style exchange | Long-lived, bi-directional issuance-style channel |
-| Holder-side infrastructure | None for basic delegation (unless hosting revocation lists) | Typically requires a delegation server or wallet backend |
-| Refresh and updates | Not supported; bounded by original delegation lifespan (`exp`) | Supports credential refresh and constraint updates |
+| Interaction pattern | One-shot presentation-style exchange (e.g., OpenID4VP `transaction_data`) | Long-lived, bi-directional issuance-style channel (e.g., OpenID4VCI-style) |
+| Holder-side infrastructure | None for basic delegation (unless hosting revocation lists) | Typically requires a delegation server (wallet provider, Issuer, or trusted third party) |
+| Refresh and updates | Not supported; bounded by original delegation and original credential lifespan (`exp`) | Supports credential refresh and constraint updates |
 | Transaction history | Not provided by the delegation flow | Can be reported back to the Holder over the channel |
 | Revocation | Possible if an entity hosts and distributes a revocation list; otherwise short `exp` and manual control | Supports channel updates/revocation and server-hosted revocation lists |
+| Privacy considerations | Direct exchange; no delegation server in the path | Delegation server introduces visibility risk; end-to-end encryption between Holder and Delegate Holder is needed to preserve privacy |
 | Typical fit | Short-lived tasks or agents the Holder can manually manage at the Delegate Holder | Ongoing delegations requiring refresh, audit history, and managed revocation |
 Table: Comparison of Delegation Models.
 
@@ -430,6 +439,8 @@ As discussed in (#delegation-models), supporting Verifier-checked revocation in 
 # Privacy Considerations
 
 The privacy considerations in [@!RFC9901] Section 10 also apply to Delegate SD-JWTs.
+
+When a delegation server facilitates delegation as described in (#delegation-through-issuance), additional protections such as end-to-end encryption between the Holder and the Delegate Holder may be necessary to prevent the delegation server from observing delegated claims or transaction history.
 
 <reference anchor="OIDF.OID4VCI" target="https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html">
       <front>
