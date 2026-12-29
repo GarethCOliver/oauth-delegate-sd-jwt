@@ -98,7 +98,7 @@ This specification uses the terms "Disclosure", "Selectively Disclosable JWT (SD
 
 *Verifier*: An entity that requests, checks and extracts the claims of the SD-JWT or dSD-JWT.
 
-*Delegation*: The process by which a Holder or Delegate Holder creates and provides a dSD-JWT or dSD-JWT+KB from an existing SD-JWT+KB or dSD-JWT+KB to a Delegate Holder for the purpose of further presentation or delegation.
+*Delegation*: The process by which a Holder or Delegate Holder creates and provides a dSD-JWT (with or without Key Binding for the Delegate Holder) from an existing SD-JWT+KB or dSD-JWT+KB to a Delegate Holder for the purpose of further presentation or delegation.
 
 # Flow Diagram
 
@@ -170,7 +170,7 @@ A Delegate Holder may always choose to include or omit selective disclosures fro
 
 Key Binding is required for the initial SD-JWTs and all KB-SD-JWTs except the final one. It is optional for Key Binding to be used for the final KB-SD-JWT. When it is used, the Delegate Holder’s public key information is included in the KB-SD-JWT payload of the final KB-SD-JWT. This allows the Delegate Holder to create a KB-JWT in future presentations using the private key associated with the included public key, demonstrating proof of possession.
 
-## Verification
+## Verification {#concepts-verification}
 
 At a high level verification works as follows:
 
@@ -271,7 +271,7 @@ A dSD-JWT contains security claims in each KB-SD-JWT. When delegated to a new De
 * `nonce`: The challenge provided by the receiving Delegate Holder for this delegation step. For future Delegate Holders and Verifiers, this value pertains only to that prior delegation step (challenge binding to a final Verifier is provided by `nonce` in the final KB-JWT).
 * `sd_hash` and `issuer_jwt_hash`: The digest binding this KB-SD-JWT to the preceding component in the chain. `sd_hash` binds to the preceding component and its disclosures, preventing the new and future Delegate Holders from omitting those disclosures. `issuer_jwt_hash` binds only to the preceding JWT, allowing the new and future Delegate Holders to omit disclosures from the preceding component. Future Delegate Holders and Verifiers use this digest to verify the binding to the preceding component.
 
-# Verification
+# Verification {#verification}
 
 To perform verification of an dSD-JWT or dSD-JWT+KB the following steps must be followed.
 
@@ -318,14 +318,14 @@ In multi-hop delegation chains, a Delegate Holder acts in the delegator role whe
 
 ## Requirements for a Delegation Process {#delegation-requirements}
 
-Regardless of the protocol or architecture used to perform delegation, a Holder (or delegating Delegate Holder) creating a dSD-JWT or dSD-JWT+KB MUST be able to determine or obtain the following inputs and satisfy the corresponding requirements from (#formats) and (#verification):
+Regardless of the protocol or architecture used to perform delegation, a Holder (or delegating Delegate Holder) creating a dSD-JWT MUST be able to determine or obtain the following inputs and satisfy the corresponding requirements from (#formats) and (#verification):
 
-* **Format and key binding:** The Holder MUST determine whether to produce a dSD-JWT (`kb+sd-jwt`) or a dSD-JWT+KB (`kb-sd-jwt+kb`). When producing a dSD-JWT+KB, the Holder MUST obtain the Delegate Holder's public key to include in the `cnf` claim; the delegation protocol SHOULD ensure that the Delegate Holder demonstrates proof of possession of the corresponding private key (or provide equivalent assurance of key ownership).
-* **Delegated claims and disclosures:** The Holder MUST determine the `delegate_payload` element(s) to include and which claims within them are selectively disclosable (producing the corresponding disclosures as specified in (#delegate-payload-disclosure)), including whether multiple `delegate_payload` elements are delegated under a single signature.
+* **Format and key binding:** The Holder MUST determine whether the new KB-SD-JWT will support Key Binding (a KB-SD-JWT+KB with `typ` "kb-sd-jwt+kb", enabling the Delegate Holder to later present a dSD-JWT+KB or delegate further) or not (a KB-SD-JWT with `typ` "kb+sd-jwt"). When producing a KB-SD-JWT+KB, the Holder MUST obtain the Delegate Holder's public key to include in the `cnf` claim; the delegation protocol SHOULD ensure that the Delegate Holder demonstrates proof of possession of the corresponding private key (or provide equivalent assurance of key ownership).
+* **Delegated claims and disclosures:** The Holder MUST determine the `delegate_payload` element(s) to include and which claims within them are selectively disclosable (producing the corresponding disclosures as specified in (#kb-sd-jwt) and (#delegate-payload-disclosure)), including whether multiple `delegate_payload` elements are delegated under a single signature.
 * **Preceding disclosures and hash binding:** The Holder MUST determine which disclosures from the preceding SD-JWT or KB-SD-JWT to provide to the Delegate Holder and MUST bind the KB-SD-JWT using either `sd_hash` (preventing the Delegate Holder from omitting those disclosures) or `issuer_jwt_hash` (allowing the Delegate Holder to omit them), as specified in (#selective-disclosure) and (#kb-sd-jwt).
 * **Security and validity claims:** The Holder MUST populate the outer KB-SD-JWT security claims in accordance with (#claim-semantics), including `iat`, `exp` (and optional `nbf`) subject to monotonic validity narrowing, as well as `aud` identifying the receiving Delegate Holder and `nonce` for the delegation exchange.
-* **Delivery for verification:** The Holder MUST provide the resulting dSD-JWT or dSD-JWT+KB and all selected disclosures to the Delegate Holder so that the Delegate Holder can verify the chain as specified in (#verification-by-a-delegate-holder).
-* **Revocation metadata (if supported):** If live revocation is used for the delegation, the Holder MUST include the applicable status reference claim in the KB-SD-JWT and rely on an entity capable of hosting and distributing status information to Verifiers (see (#delegate-sd-jwt-revocation)).
+* **Delivery for verification:** The Holder MUST provide the resulting dSD-JWT (including all selected disclosures) to the Delegate Holder so that the Delegate Holder can verify the chain as specified in (#verification-by-a-delegate-holder).
+* **Revocation metadata (if supported):** If Verifier-checked revocation is used for the delegation, the Holder MUST include the applicable status reference claim in the KB-SD-JWT, and the referenced status information MUST be hosted and made accessible to Verifiers (see (#delegate-sd-jwt-revocation)).
 
 ## Delegation through Presentation {#delegation-through-presentation}
 
@@ -336,7 +336,7 @@ Delegation through presentation is a one-shot delegation modeled on a credential
 ~~~ ascii-art
 +------------------+   One-shot delegation   +------------------+
 |      Holder      | ----------------------> | Delegate Holder  |
-+------------------+  (dSD-JWT / dSD-JWT+KB) +------------------+
++------------------+        (dSD-JWT)        +------------------+
                                                       |
                                         Presents      |
                                         dSD-JWT /     |
