@@ -44,7 +44,7 @@ SD-JWT provides a mechanism for ensuring minimal disclosure in a three party mod
 
 This is achieved using a composite structure of an Issuer-Signed JWT containing salted hashes and associated optional disclosures that can be omitted by the Holder. An optional KB-JWT containing transaction-specific data and signed by the private key `cnf` key is used to provide cryptographic key binding.
 
-While it is possible for a Verifier to forward and further down-scope a SD-JWT, it is not able to prove that it was the recipient of the original SD-JWT+KB presentation, nor is it able to downscope parts of the transaction data, which may be relevant for privacy reasons.
+While it is possible for a Verifier to forward and further down-scope an SD-JWT, it is not able to prove that it was the recipient of the original SD-JWT+KB presentation, nor is it able to downscope parts of the transaction data, which may be relevant for privacy reasons.
 
 This capability is useful for a ‘delegation’ model, where the Holder delegates further presentations of the SD-JWT+KB to a Delegate Holder. Additionally, the Holder should be able to provide additional (optionally disclosable) claims as part of the Delegation.
 
@@ -159,7 +159,7 @@ At a high level, a dSD-JWT acts as a chain of SD-JWTs where the KB-JWT in the pr
 
 ## Selective Disclosure
 
-An dSD-JWT has two different sets of Selective Disclosures:
+A dSD-JWT has two different sets of Selective Disclosures:
 
 * Selective Disclosures from the original SD-JWT
 * Selective Disclosures from the new Delegate Payload
@@ -186,7 +186,7 @@ At a high level verification works as follows:
 
 A dSD-JWT with a single delegation is composed of:
 
-* A SD-JWT
+* An SD-JWT
   * i.e. An issuer-signed JWT
   * zero or more disclosures
 * A KB-SD-JWT
@@ -200,7 +200,7 @@ A dSD-JWT+KB with a single delegation is composed of:
 
 A dSD-JWT or dSD-JWT+KB with multiple delegations is composed of:
 
-* A SD-JWT
+* An SD-JWT
 * Two or more KB-SD-JWTs
 * When the format is dSD-JWT+KB, a KB-JWT.
 
@@ -256,8 +256,10 @@ KB-JWT changes:
 * The `typ` parameter value MUST be replaced with "kb+sd-jwt" for a KB-SD-JWT, and "kb-sd-jwt+kb" for a KB-SD-JWT+KB.
   * If the `typ` is KB-SD-JWT+KB then the base KB-SD-JWT payload MUST include a `cnf` claim.
 * The `sd_hash` parameter is OPTIONAL. If it is not present it MUST instead include a `issuer_jwt_hash` parameter that hashes over only the preceding Issuer-signed jwt or KB-SD-JWT+KB and not any disclosures.
+* The `exp` claim is REQUIRED.
+* The security claims described in (#claim-semantics), when present, MUST be included directly in the base KB-SD-JWT payload and MUST NOT be selectively disclosable (see [@!RFC9901, section 9.7]).
 
-When present, the `sd_hash` is calculated over the preceding SD-JWT or KB-SD-JWT, including its disclosures, as described in [@!RFC9901,Section 4.3.1]. Both `sd_hash` and `issuer_jwt_hash` use the hash algorithm of the preceding Issuer-signed JWT or KB-SD-JWT+KB, as defined in [@!RFC9901] Section 4.3.1.
+When present, the `sd_hash` is calculated over the preceding SD-JWT or KB-SD-JWT, including its disclosures, as described in [@!RFC9901, section 4.3.1]. Both `sd_hash` and `issuer_jwt_hash` use the hash algorithm of the preceding Issuer-signed JWT or KB-SD-JWT+KB, as defined in [@!RFC9901] Section 4.3.1.
 
 ### Security Claim Semantics {#claim-semantics}
 
@@ -265,23 +267,38 @@ A dSD-JWT contains security claims in each KB-SD-JWT. When delegated to a new De
 
 * `cnf`: The public key of the new Delegate Holder receiving the delegation. For future Delegate Holders and Verifiers, this is the public key used to verify the signature of the next component in the chain.
 * `iat`: The time at which the delegator created this delegation. For future Delegate Holders and Verifiers, this records when this link in the chain was issued.
-* `exp`: The expiration time of this delegation. Future Delegate Holders cannot use or further delegate the credential past this time, and the validity window MUST monotonically narrow across the chain (`exp` MUST NOT be later than any preceding `exp`). For Verifiers, the presentation is invalid if any component in the chain has expired.
-* `nbf`: The earliest time at which this delegation is valid. Future Delegate Holders cannot use the credential before this time, and the validity window MUST monotonically narrow across the chain (`nbf` MUST NOT be earlier than any preceding `nbf`). For Verifiers, the presentation is invalid if the current time is before `nbf` of any component in the chain.
+* `exp`: The expiration time of this delegation. Future Delegate Holders cannot use or further delegate the credential past this time, and the validity period cannot widen across the chain (see (#validity-period)). For Verifiers, the presentation is invalid if any component in the chain has expired.
+* `nbf`: The earliest time at which this delegation is valid. Future Delegate Holders cannot use the credential before this time, and the validity period cannot widen across the chain (see (#validity-period)). For Verifiers, the presentation is invalid if the current time is before `nbf` of any component in the chain.
 * `aud`: The intended recipient of this delegation step (the new Delegate Holder). For future Delegate Holders and Verifiers, this identifies the recipient of that prior delegation step rather than the audience of subsequent delegations or the final presentation (audience binding to a final Verifier is provided by `aud` in the final KB-JWT).
 * `nonce`: The challenge provided by the receiving Delegate Holder for this delegation step. For future Delegate Holders and Verifiers, this value pertains only to that prior delegation step (challenge binding to a final Verifier is provided by `nonce` in the final KB-JWT).
 * `sd_hash` and `issuer_jwt_hash`: The digest binding this KB-SD-JWT to the preceding component in the chain. `sd_hash` binds to the preceding component and its disclosures, preventing the new and future Delegate Holders from omitting those disclosures. `issuer_jwt_hash` binds only to the preceding JWT, allowing the new and future Delegate Holders to omit disclosures from the preceding component. Future Delegate Holders and Verifiers use this digest to verify the binding to the preceding component.
 
+### Validity Period {#validity-period}
+
+The initial SD-JWT and each KB-SD-JWT in a dSD-JWT or dSD-JWT+KB has its own validity period, bounded by its `exp` and `nbf` claims where present. A dSD-JWT or dSD-JWT+KB is valid only while every one of its components is valid.
+
+A delegation MUST NOT widen the validity period of the chain it extends:
+
+* The `exp` of a KB-SD-JWT MUST NOT be later than the `exp` of any preceding component.
+* The `nbf` of a KB-SD-JWT, if present, MUST NOT be earlier than the `nbf` of any preceding component.
+
+A preceding component that does not contain the respective claim imposes no bound. Because `exp` is REQUIRED in every KB-SD-JWT, only the initial SD-JWT can be without an expiration time. A KB-SD-JWT without `nbf` remains subject to the `nbf` of every preceding component.
+
+If the Issuer made `exp` or `nbf` of the initial SD-JWT selectively disclosable, contrary to [@!RFC9901, section 9.7], a Delegate Holder could withhold the claim and a Verifier would not learn of the bound. As described there, a Verifier MUST ensure that all claims it deems necessary for checking validity are present or disclosed.
+
+A Holder or Delegate Holder creating a KB-SD-JWT MUST set its `exp`, and its `nbf` if included, according to these rules. A Verifier that receives a dSD-JWT or dSD-JWT+KB, or a Delegate Holder that receives a dSD-JWT, MUST reject it if any KB-SD-JWT does not satisfy them.
+
 # Verification
 
-To perform verification of an dSD-JWT or dSD-JWT+KB the following steps must be followed.
+To perform verification of a dSD-JWT or dSD-JWT+KB the following steps must be followed.
 
 1. Split the dSD-JWT into its component SD-JWTs
    1. For a dSD-JWT this will be:
-      * A SD-JWT
+      * An SD-JWT
       * zero or more KB-SD-JWTs with `typ` "kb-sd-jwt+kb"
       * one KB-SD-JWT with `typ` "kb+sd-jwt" or "kb-sd-jwt+kb"
    2. For a dSD-JWT+KB this will be:
-      * A SD-JWT
+      * An SD-JWT
       * One or  more KB-SD-JWTs with `typ` "kb-sd-jwt+kb"
       * One KB-JWT
 2. Validate and process the initial SD-JWT according to [@!RFC9901] Section 7.1.
@@ -289,17 +306,20 @@ To perform verification of an dSD-JWT or dSD-JWT+KB the following steps must be 
    1. Validate and process it according to [@!RFC9901] Section 7.1
       * The `cnf` claim of the preceding component is used as the Issuer public key.
       * Because `aud` and `nonce` on a KB-SD-JWT apply to the delegation step to its Delegate Holder, the Verifier MUST NOT require them to match the Verifier's own identifier or challenge.
+      * Likewise, `iat` on a KB-SD-JWT is the time at which that delegation step was created. The Verifier MUST NOT apply the creation time window of [@!RFC9901, section 7.3] to it.
+      * Verification MUST fail if `exp` is absent, or if any of the security claims described in (#claim-semantics) is introduced by a Disclosure at the top level of the KB-SD-JWT payload. Claims inside the elements of `delegate_payload` are not affected by this check.
+      * Verification MUST fail if `exp` or `nbf` does not satisfy the rules in (#validity-period).
    2. Verify that there is exactly one disclosed element in the `delegate_payload` array.
-   3. If the `sd_hash` claim is present, calculate the digest over the preceding SD-JWT or KB-SD-JWT and its disclosures, as described in [@!RFC9901, Section 4.3.1], and verify that it matches the value of the `sd_hash` claim.
+   3. If the `sd_hash` claim is present, calculate the digest over the preceding SD-JWT or KB-SD-JWT and its disclosures, as described in [@!RFC9901, section 4.3.1], and verify that it matches the value of the `sd_hash` claim.
    4. Otherwise, verify that the `issuer_jwt_hash` is present and matches the base64url encoded digest of the preceding Issuer-signed JWT or KB-SD-JWT+KB.
    5. Verify the `typ` in the JOSE header is "kb-sd-jwt+kb"
 4. For the final KB-SD-JWT:
    1. Validate and process it according to 3.1 \- 3.4
    2. If the credential is a dSD-JWT+KB then the `typ` MUST be "kb-sd-jwt+kb", otherwise it MUST be "kb+sd-jwt" or "kb-sd-jwt+kb"
 5. If Key Binding is required
-   1. If the credential is a dSD-JWT (without Key Binding), the Verifier MUST reject the presentation, as per [@!RFC9901, Section 7.3].
-   2. Follow step 5 of [@!RFC9901, Section 7.3] to verify the KB-JWT, using the final KB-SD-JWT to retrieve the Delegate Holder public key.
-   3. Calculate the digest over the final KB-SD-JWT+KB and its disclosures as described in [@!RFC9901, Section 4.3.1], and verify that it matches the value of the `sd_hash` claim.
+   1. If the credential is a dSD-JWT (without Key Binding), the Verifier MUST reject the presentation, as per [@!RFC9901, section 7.3].
+   2. Follow step 5 of [@!RFC9901, section 7.3] to verify the KB-JWT, using the final KB-SD-JWT to retrieve the Delegate Holder public key.
+   3. Calculate the digest over the final KB-SD-JWT+KB and its disclosures as described in [@!RFC9901, section 4.3.1], and verify that it matches the value of the `sd_hash` claim.
 
 If any of the steps fail then the presentation is invalid and processing MUST be aborted. Otherwise the list of processed SD-JWT and KB-SD-JWT payloads MAY be passed to the application to be used for their intended purpose.
 
@@ -309,6 +329,8 @@ When a Delegate Holder receives a delegated credential, it validates the chain u
 
 * The `delegate_payload` array MAY have more than one disclosed element.
 * The Delegate Holder verifies `aud`, `nonce`, and `iat` against the delegation transaction, and (for "kb-sd-jwt+kb") verifies that `cnf` corresponds to its key.
+
+The delegated credential MUST be a dSD-JWT. A Delegate Holder MUST reject a dSD-JWT+KB, as its final KB-JWT is not verified by these steps.
 
 # Delegation using Presentation
 
@@ -410,7 +432,7 @@ To indicate that the content is a Key Binding SD-JWT:
 * Subtype name: kb+sd-jwt
 * Required parameters: n/a
 * Optional parameters: n/a
-* Encoding considerations: binary; A Key Binding SD-JWT is a SD-JWT; SD-JWT values are a series of base64url-encoded values (some of which may be the empty string) separated by period ('.') and tilde ('~') characters.
+* Encoding considerations: binary; A Key Binding SD-JWT is an SD-JWT; SD-JWT values are a series of base64url-encoded values (some of which may be the empty string) separated by period ('.') and tilde ('~') characters.
 * Security considerations: See the Security Considerations section of [[ this specification ]] and [@!RFC9901].
 * Interoperability considerations: n/a
 * Published specification: [[ this specification ]]
@@ -433,7 +455,7 @@ To indicate that the content is a Key Binding SD-JWT+KB:
 * Subtype name: kb-sd-jwt+kb
 * Required parameters: n/a
 * Optional parameters: n/a
-* Encoding considerations: binary; A Key Binding SD-JWT+KB is a SD-JWT+KB; SD-JWT values are a series of base64url-encoded values (some of which may be the empty string) separated by period ('.') and tilde ('~') characters.
+* Encoding considerations: binary; A Key Binding SD-JWT+KB is an SD-JWT+KB; SD-JWT values are a series of base64url-encoded values (some of which may be the empty string) separated by period ('.') and tilde ('~') characters.
 * Security considerations: See the Security Considerations section of [[ this specification ]] and [@!RFC9901].
 * Interoperability considerations: n/a
 * Published specification: [[ this specification ]]
@@ -455,6 +477,13 @@ To indicate that the content is a Key Binding SD-JWT+KB:
 TODO
 
 # Document History
+
+-01
+
+* require `exp` in every KB-SD-JWT
+* require security claims to be in the base KB-SD-JWT payload and not selectively disclosable
+* add Validity Period section
+* editorial fixes
 
 -00
 
